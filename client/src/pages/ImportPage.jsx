@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { api } from '../api.js';
+import { api, fmtDate } from '../api.js';
 import { useToast } from '../components/Toast.jsx';
 
 const TYPE_LABELS = {
@@ -14,12 +14,14 @@ export default function ImportPage({ onOpenBatch }) {
   const [dragging, setDragging] = useState(false);
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState([]);
+  const [history, setHistory] = useState([]);
   const inputRef = useRef(null);
   const toast = useToast();
 
   const loadPending = () => api.get('/api/imports').then(setPending);
   useEffect(() => {
     loadPending();
+    api.get('/api/imports/history').then(setHistory).catch(() => {});
   }, []);
 
   const addFiles = (list) => {
@@ -120,6 +122,33 @@ export default function ImportPage({ onOpenBatch }) {
               ))}
             </ul>
           </div>
+        </>
+      )}
+      {history.length > 0 && (
+        <>
+          <h2>Already imported</h2>
+          <p className="muted small">Committed statements per account, so you can see what each one covers before importing the next.</p>
+          {history.map((a) => (
+            <div className="card" key={a.account}>
+              <div>
+                <strong>{a.account}</strong>
+                {a.last_date && <span className="muted small"> · data up to {fmtDate(a.last_date)}</span>}
+              </div>
+              <ul className="file-list">
+                {a.statements.map((s) => {
+                  const name = s.file || 'Unknown file';
+                  const range = `${fmtDate(s.from_date)} – ${fmtDate(s.to_date)}`;
+                  const full = `${name}\n${range} · ${s.row_count} rows · imported ${s.imported_at.slice(0, 10)}`;
+                  return (
+                    <li key={name} className="history-row" title={full}>
+                      <span className="history-name">{name}</span>
+                      <span className="muted small history-meta">{range} · {s.row_count} rows</span>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ))}
         </>
       )}
     </div>

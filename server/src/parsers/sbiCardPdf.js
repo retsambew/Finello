@@ -109,7 +109,18 @@ async function parse(buffer, { filename } = {}) {
       date = prevDate;
       [, narration, amountStr, drCr] = u;
     }
-    prevDate = m ? date : null;
+    // Several undated charges can stack under one dated line (e.g. EMI interest,
+    // then a forex markup, then IGST), so an undated match must keep the date
+    // alive for the next line; only a non-matching line resets it.
+    prevDate = date;
+    // Guard against silently dropping a dated line with an amount that neither
+    // regex understood (e.g. a new D/C-like suffix). EMI bookkeeping lines
+    // ("FP EMI ... M" instalments, "TRANSFER TO MERCHANT EMI") are deliberately
+    // skipped: the statement's own totals exclude them, and the underlying
+    // purchase was already counted.
+    if (!date && /^\d{2}\s+[A-Za-z]{3}\s+\d{2,4}\b.*\d\.\d{2}\s*\t?\s*[A-Za-z]?\s*$/.test(line) && !/EMI/i.test(line)) {
+      throw new Error(`Unrecognised statement line, refusing to import rather than risk dropping a transaction: "${line.replace(/\t/g, ' ').trim()}"`);
+    }
     if (!date) continue;
     const amount = parseFloat(amountStr.replace(/,/g, ''));
     if (isNaN(amount)) continue;

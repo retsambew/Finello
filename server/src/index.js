@@ -214,6 +214,33 @@ app.get('/api/imports', (req, res) => {
   res.json(batches.map((b) => ({ ...b, files: JSON.parse(b.files) })));
 });
 
+// Read-only coverage report: which statements have already been committed, and
+// the date range each covers, grouped per account. Statement rows are the ones
+// with a batch_id (ledger-imported/manual rows have none); 'ignored' rows count
+// too since they were part of a committed statement. Registered before
+// /api/imports/:id so "history" isn't taken as an id.
+app.get('/api/imports/history', (req, res) => {
+  const files = db.prepare(`
+    SELECT t.account, t.source_file AS file, MIN(t.date) AS from_date, MAX(t.date) AS to_date,
+           COUNT(*) AS row_count, MAX(b.created_at) AS imported_at
+    FROM transactions t JOIN batches b ON b.id = t.batch_id
+    WHERE t.status IN ('committed', 'ignored') AND b.status = 'committed'
+    GROUP BY t.account, t.source_file
+    ORDER BY t.account, to_date DESC`).all();
+  const latest = db.prepare(`
+    SELECT account, MAX(date) AS last_date FROM transactions
+    WHERE status = 'committed' GROUP BY account`).all();
+  const lastByAccount = new Map(latest.map((r) => [r.account, r.last_date]));
+
+  const byAccount = new Map();
+  for (const f of files) {
+    const key = f.account || '(unassigned)';
+    if (!byAccount.has(key)) byAccount.set(key, { account: key, last_date: lastByAccount.get(f.account) || null, statements: [] });
+    byAccount.get(key).statements.push(f);
+  }
+  res.json([...byAccount.values()]);
+});
+
 app.get('/api/imports/:id', (req, res) => {
   const batch = getBatch(req.params.id);
   if (!batch) return res.status(404).json({ error: 'Import not found' });
