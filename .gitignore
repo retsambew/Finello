@@ -27,3 +27,6 @@ npm-debug.log*
 Thumbs.db
 Desktop.ini
 sample-statements
+
+## Local backups of the database (real personal data)
+_backup/
